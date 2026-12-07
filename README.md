@@ -1,5 +1,7 @@
 # SCR01 Desktop
 
+![Android CI](https://github.com/Warden-Thresh/scr01-desktop/actions/workflows/android.yml/badge.svg)
+
 为 **Samsung Galaxy 5G Mobile Wi-Fi（SCR01 / SM-H412J）** 写的自定义桌面与锁屏。用 Kotlin + Jetpack Compose 重做原本的 MiFi 首页，把「流量、网速、AI 额度、Token 用量」放在一屏，并接管 HOME 与锁屏。
 
 > 只针对自己的设备折腾：SCR01 是 Android 11（API 30）、720×1480、2.4GB RAM 的随身路由。原生首页 `MHSHome` 是系统签名 priv-app，不能替换，只能共存——本项目就是「接管 HOME + 复刻数据卡片」的那条路线。
