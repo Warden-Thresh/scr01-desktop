@@ -25,18 +25,18 @@
 
 | 项 | 版本 |
 |---|---|
-| Kotlin | 2.0.20 |
-| Compose BOM | 2024.09.00（Material 3） |
-| AGP / Gradle | 8.5.2 / 8.7 |
-| compileSdk / minSdk / targetSdk | 34 / 30 / 30 |
-| JDK | 17 |
+| Kotlin | 2.5.0 |
+| Compose BOM | 2026.06.01（Material 3） |
+| AGP / Gradle | 9.5.3 / 9.9.3 |
+| compileSdk / minSdk / targetSdk | 36 / 30 / 30 |
+| JDK | 21 |
 
 数据层是普通 Kotlin + 协程：`UsageRepo`（流量）、`QuotaRepo`（额度，优先读 Mac 推送的 `quota.json`）、`SpeedMeter`（网速）、`Lunar`（农历）、`History`（每日快照）。
 
 ## 构建
 
 ```bash
-# 需要 JDK 17 与 Android SDK 34
+# 需要 JDK 21 与 Android SDK 36
 ./gradlew :app:assembleDebug
 # 产物：app/build/outputs/apk/debug/app-debug.apk
 ```
