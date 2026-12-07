@@ -1,0 +1,120 @@
+# SCR01 Desktop
+
+为 **Samsung Galaxy 5G Mobile Wi-Fi（SCR01 / SM-H412J）** 写的自定义桌面与锁屏。用 Kotlin + Jetpack Compose 重做原本的 MiFi 首页，把「流量、网速、AI 额度、Token 用量」放在一屏，并接管 HOME 与锁屏。
+
+> 只针对自己的设备折腾：SCR01 是 Android 11（API 30）、720×1480、2.4GB RAM 的随身路由。原生首页 `MHSHome` 是系统签名 priv-app，不能替换，只能共存——本项目就是「接管 HOME + 复刻数据卡片」的那条路线。
+
+## 截图
+
+| 主桌面 | 锁屏 |
+|---|---|
+| ![home](docs/screenshots/home.png) | ![lock](docs/screenshots/lock.png) |
+
+## 功能
+
+- **数据使用**：本月 / 近 3 天双环，显示已用、剩余、超额倍数；数据源与原生首页一致（`Settings.System.mhs_data_usage_*` + `NetworkStatsManager`，rx+tx）。
+- **实时网速**：`TrafficStats` 1 秒采样，上下行 + 60 秒波形，仅前台运行。
+- **AI 额度**：DeepSeek 余额（低于阈值变色）、Codex 5h/周双进度条 + 重置倒计时 + 重置权益次数。
+- **Token 用量**：今日/累计/本月/近 7 日柱状图，数据来自 [TokenTracker](https://github.com/xiufengsun/TokenTracker) 的本地聚合。
+- **锁屏**：大时钟、农历 + 节气/节日、流量与 Token 图表、大日历、上滑解锁；亮屏由前台服务拉起。
+- **右栏快捷**：5G / Wi-Fi / 省电 / 设置，点击跳转原生 MHSHome 对应页面。
+
+## 技术栈
+
+| 项 | 版本 |
+|---|---|
+| Kotlin | 2.0.20 |
+| Compose BOM | 2024.09.00（Material 3） |
+| AGP / Gradle | 8.5.2 / 8.7 |
+| compileSdk / minSdk / targetSdk | 34 / 30 / 30 |
+| JDK | 17 |
+
+数据层是普通 Kotlin + 协程：`UsageRepo`（流量）、`QuotaRepo`（额度，优先读 Mac 推送的 `quota.json`）、`SpeedMeter`（网速）、`Lunar`（农历）、`History`（每日快照）。
+
+## 构建
+
+```bash
+# 需要 JDK 17 与 Android SDK 34
+./gradlew :app:assembleDebug
+# 产物：app/build/outputs/apk/debug/app-debug.apk
+```
+
+也可以直接下载 Releases 里的 APK。
+
+## 安装与授权
+
+```bash
+adb install -r app-debug.apk
+
+# 流量统计（NetworkStatsManager 需要「使用情况访问」）
+adb shell appops set com.scr01.desktop GET_USAGE_STATS allow
+# 锁屏服务后台拉起 Activity 需要悬浮窗豁免
+adb shell appops set com.scr01.desktop SYSTEM_ALERT_WINDOW allow
+
+# 设为默认桌面
+adb shell cmd package set-home-activity com.scr01.desktop/.HomeActivity
+
+# 锁屏服务（亮屏时拉起自定义锁屏）
+adb shell am start-foreground-service -n com.scr01.desktop/.LockService
+```
+
+回滚：`adb shell cmd package set-home-activity com.samsung.android.mhshome/.MainActivity`。
+
+## 额度 / Token 数据（可选）
+
+设备网络到不了 `chatgpt.com`，所以额度由 Mac 侧拉取后经 USB 推给设备：
+
+```bash
+# 1) DeepSeek API Key（二选一：环境变量或配置文件）
+export DEEPSEEK_API_KEY=sk-...
+# 或写入 ~/.config/scr01/config.json: {"deepseekKey": "sk-..."}
+
+# 2) 单次同步（Codex 读 ~/.codex/auth.json，TokenTracker 读 ~/.tokentracker/tracker/queue.jsonl）
+python3 scripts/sync_quota.py
+
+# 3) 每 5 分钟自动同步（USB 连接时）
+./scripts/sync_quota_loop.sh
+```
+
+结果写到 `/sdcard/Android/data/com.scr01.desktop/files/quota.json`，App 启动/切前台时读取；没有这个文件时回退为设备直连。
+
+> Codex 的 access_token 会过期，过期后重新运行 Codex CLI 刷新 `~/.codex/auth.json` 即可。
+
+## 目录结构
+
+```
+app/src/main/java/com/scr01/desktop/
+├── Home.kt        # 主桌面（Compose）
+├── Lock.kt        # 锁屏（Compose）
+├── LockService.kt # 亮屏拉起锁屏
+├── Data.kt        # UsageRepo / QuotaRepo / SpeedMeter / Lunar / History
+├── Theme.kt       # 配色与卡片容器
+└── Brands.kt      # 品牌图标
+scripts/           # Mac 侧额度同步
+docs/              # 截图与设计文档
+```
+
+## 已知限制
+
+- `MHSHome` 在前台时会吞掉 HOME 键，从原生页面返回桌面需要手势/悬浮球，或 root 后打补丁。
+- Codex / DeepSeek 的用量接口部分为非官方端点，字段可能随官方改版变化。
+- 锁屏依赖悬浮窗 + 前台服务；被省电策略杀掉时会回落到系统锁屏。
+- 热点「已连接设备数」尚未接入（原生 UI 的 0/11 来自 MHS 内部计数）。
+
+## Roadmap
+
+- [ ] 右栏改为实时状态（信号 RSRP/SINR、设备数、电池、温度）
+- [ ] 网络质量（延迟 / 抖动 / 丢包）
+- [ ] 流量预测（预计月底用量、超限日）
+- [ ] Token 每工具 / 每模型分布
+- [ ] 锁屏与桌面共用同一套数据快照
+
+## 免责与合规
+
+- 仅用于**自己拥有**的设备。
+- 本项目不包含、也不分发 Samsung 的系统 APK；root 方案（如 SCRoot）与本项目无关，风险自负。
+- 图标：DeepSeek、OpenAI/Codex 的商标归各自所有者，此处仅用于标识数据来源。
+
+## License
+
+[MIT](LICENSE)

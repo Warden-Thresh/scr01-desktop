@@ -1,0 +1,28 @@
+# Gradle / Android
+.gradle/
+build/
+app/build/
+local.properties
+*.apk
+*.aab
+captures/
+.externalNativeBuild/
+.cxx/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Secrets & local data
+scr01_config.json
+config.json
+quota.json
+*.keystore
+*.jks
+
+# macOS
+.DS_Store
+
+# Logs
+*.log
