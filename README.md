@@ -76,7 +76,7 @@ adb shell dumpsys deviceidle whitelist +com.scr01.desktop
 
 已注册 `BOOT_COMPLETED` 接收器，开机会自动启动。若某次没有自动弹出，可从应用抽屉点「锁屏」手动进入。
 
-## 短信功能（需 root）
+## 短信功能（已在本机验证，需 root）
 
 SCR01 出厂把 `config_sms_capable` 置为 false，短信角色因此不存在，装任何短信 App 都无法收发。恢复短信需要 root（SCRoot / KernelSU），再刷入社区模块：
 
@@ -91,6 +91,16 @@ adb reboot   # 重启后等 2-3 分钟，看 /data/adb/scr01_sms_receive_state/r
 ```
 
 > 本项目本身不含 root 组件，也不会自动改系统分区；短信属于设备级改造，风险与保修自负。
+
+实测（2026-12-08）：SCRoot v1.1.1 提权成功（临时 root，已开 Run at boot），模块 v0.1.2 安装后 `apply.sh` 激活，状态：
+
+```text
+Active: capability true, role=org.fossify.messages, phone pid=6073
+```
+
+状态栏出现短信图标，Fossify Messages 持有 SMS 角色；发送依赖 IMS 注册。
+
+> 注意：SCRoot 的 root 是临时的，重启后需要等 2–3 分钟自动提权；模块的激活也依赖这一步。
 
 ## 额度 / Token 数据（可选）
 
