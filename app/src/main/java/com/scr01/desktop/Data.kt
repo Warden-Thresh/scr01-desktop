@@ -395,10 +395,20 @@ class SpeedMeter {
     var rxMbps = 0.0
     var txMbps = 0.0
 
+    private var logged = false
+
     fun sample() {
-        val r = TrafficStats.getTotalRxBytes()
-        val t = TrafficStats.getTotalTxBytes()
+        var r = TrafficStats.getTotalRxBytes()
+        var t = TrafficStats.getTotalTxBytes()
+        if (r < 0 || t < 0) {
+            val p = readProcNetDev()
+            if (p != null) { r = p.first; t = p.second }
+        }
         val now = SystemClock.elapsedRealtime()
+        if (!logged) {
+            logged = true
+            android.util.Log.i("SCR01", "speed sample rx=$r tx=$t")
+        }
         if (r < 0 || t < 0) return
         if (lastRx >= 0 && now > lastT) {
             val dt = (now - lastT) / 1000.0
@@ -408,6 +418,28 @@ class SpeedMeter {
             push(tx, txMbps.toFloat())
         }
         lastRx = r; lastTx = t; lastT = now
+    }
+
+    private fun readProcNetDev(): Pair<Long, Long>? {
+        return try {
+            val f = java.io.File("/proc/net/dev")
+            if (!f.canRead()) return null
+            var rx = 0L
+            var tx = 0L
+            f.forEachLine { line ->
+                val idx = line.indexOf(':')
+                if (idx > 0) {
+                    val parts = line.substring(idx + 1).trim().split(Regex("\\s+"))
+                    if (parts.size >= 9) {
+                        rx += parts[0].toLongOrNull() ?: 0L
+                        tx += parts[8].toLongOrNull() ?: 0L
+                    }
+                }
+            }
+            rx to tx
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     private fun push(a: FloatArray, v: Float) {
