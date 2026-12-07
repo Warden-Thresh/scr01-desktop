@@ -19,7 +19,9 @@
 - **AI 额度**：DeepSeek 余额（低于阈值变色）、Codex 5h/周双进度条 + 重置倒计时 + 重置权益次数。
 - **Token 用量**：今日/累计/本月/近 7 日柱状图，数据来自 [TokenTracker](https://github.com/xiufengsun/TokenTracker) 的本地聚合。
 - **锁屏**：大时钟、农历 + 节气/节日、流量与 Token 图表、大日历、上滑解锁；亮屏由前台服务拉起。
-- **右栏快捷**：5G / Wi-Fi / 省电 / 设置，点击跳转原生 MHSHome 对应页面。
+- **右栏实时状态**：信号等级、延迟（TCP 探测）、电池、可用内存。
+- **应用抽屉**：主桌面**上滑**打开，7 列图标，点击启动任意应用；右上角可手动锁屏。
+- **锁屏**：亮屏自动拉起（前台服务 + 开机自启），也可从应用抽屉点「锁屏」手动进入。
 
 ## 技术栈
 
@@ -61,6 +63,34 @@ adb shell am start-foreground-service -n com.scr01.desktop/.LockService
 ```
 
 回滚：`adb shell cmd package set-home-activity com.samsung.android.mhshome/.MainActivity`。
+
+## 锁屏服务
+
+亮屏自动拉起自定义锁屏依赖一个前台服务：
+
+```bash
+adb shell am start-foreground-service -n com.scr01.desktop/.LockService
+# 建议加入电池优化白名单，避免被休眠杀掉
+adb shell dumpsys deviceidle whitelist +com.scr01.desktop
+```
+
+已注册 `BOOT_COMPLETED` 接收器，开机会自动启动。若某次没有自动弹出，可从应用抽屉点「锁屏」手动进入。
+
+## 短信功能（需 root）
+
+SCR01 出厂把 `config_sms_capable` 置为 false，短信角色因此不存在，装任何短信 App 都无法收发。恢复短信需要 root（SCRoot / KernelSU），再刷入社区模块：
+
+- [27Aaron/SCR01-SMS-Receive](https://github.com/27Aaron/SCR01-SMS-Receive)：KernelSU 模块，通过主题 overlay 打开短信能力、安装 Fossify Messages、引导 SMS 角色、配置 IMS APN
+- [bestoko/SCR01_SMS_Enable](https://github.com/bestoko/SCR01_SMS_Enable)：同类实现，附带 APN 数据与探针工具
+
+```bash
+# 前提：SCRoot 提权成功、ksud 可用
+adb push SCR01-SMS-Receive-v0.1.2.zip /data/local/tmp/
+adb shell "su -c 'ksud module install /data/local/tmp/SCR01-SMS-Receive-v0.1.2.zip'"
+adb reboot   # 重启后等 2-3 分钟，看 /data/adb/scr01_sms_receive_state/run.log 出现 Active
+```
+
+> 本项目本身不含 root 组件，也不会自动改系统分区；短信属于设备级改造，风险与保修自负。
 
 ## 额度 / Token 数据（可选）
 
