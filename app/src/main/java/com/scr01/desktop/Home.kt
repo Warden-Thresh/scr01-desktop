@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,6 +29,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.HorizontalDivider
@@ -84,6 +87,7 @@ private fun HomeRoute(ctx: Context) {
     var quota by remember { mutableStateOf(QuotaState()) }
     val meter = remember { SpeedMeter() }
     var tick by remember { mutableIntStateOf(0) }
+    var status by remember { mutableStateOf(StatusState()) }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -100,11 +104,18 @@ private fun HomeRoute(ctx: Context) {
             delay(1000)
         }
     }
-    HomeScreen(ctx, usage, quota, meter, tick)
+    LaunchedEffect(Unit) {
+        while (true) {
+            val latency = withContext(Dispatchers.IO) { StatusRepo.probeLatency() }
+            status = withContext(Dispatchers.IO) { StatusRepo.load(ctx, latency) }
+            delay(30_000)
+        }
+    }
+    HomeScreen(ctx, usage, quota, meter, tick, status)
 }
 
 @Composable
-fun HomeScreen(ctx: Context, usage: UsageState, quota: QuotaState, meter: SpeedMeter, tick: Int) {
+fun HomeScreen(ctx: Context, usage: UsageState, quota: QuotaState, meter: SpeedMeter, tick: Int, status: StatusState) {
     Column(
         Modifier
             .fillMaxSize()
@@ -125,10 +136,16 @@ fun HomeScreen(ctx: Context, usage: UsageState, quota: QuotaState, meter: SpeedM
                 Panel(Modifier.fillMaxWidth().weight(0.5f)) { TokenContent(quota) }
             }
             Column(Modifier.weight(0.20f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Tile("5G", "信号 3 格", Icons.Rounded.SignalCellularAlt, Palette.Cyan, Modifier.fillMaxWidth().weight(1f)) { openMhs(ctx, false) }
-                Tile("Wi-Fi", "0 台设备", Icons.Rounded.Wifi, Palette.Blue, Modifier.fillMaxWidth().weight(1f)) { openMhs(ctx, false) }
-                Tile("省电", "均衡模式", Icons.Rounded.BatterySaver, Palette.Green, Modifier.fillMaxWidth().weight(1f)) { openMhs(ctx, false) }
-                Tile("设置", "APN · 频段", Icons.Rounded.Settings, Color(0xFF8E8E96), Modifier.fillMaxWidth().weight(1f)) { openMhs(ctx, true) }
+                StatusTile("信号", status.signalDbm?.let { "$it dBm" } ?: status.signalLevel?.let { "L$it" } ?: "—",
+                    (status.netType.ifEmpty { "—" }) + (status.signalLevel?.let { " · L$it" } ?: ""),
+                    Icons.Rounded.SignalCellularAlt, Palette.Cyan, Modifier.fillMaxWidth().weight(1f)) { openMhs(ctx, false) }
+                StatusTile("延迟", status.latencyMs?.let { "$it ms" } ?: "超时", "TCP 探测",
+                    Icons.Rounded.Speed, Palette.Blue, Modifier.fillMaxWidth().weight(1f)) { openMhs(ctx, false) }
+                StatusTile("电池", if (status.battery >= 0) "${status.battery}%" else "—",
+                    String.format(Locale.US, "%.1f°C", status.batteryTemp) + (if (status.charging) " · 充电" else ""),
+                    Icons.Rounded.BatterySaver, Palette.Green, Modifier.fillMaxWidth().weight(1f)) { openMhs(ctx, false) }
+                StatusTile("内存", if (status.memAvailMb > 0) "${status.memAvailMb / 1024}G" else "—", "可用内存",
+                    Icons.Rounded.Memory, Color(0xFFE09A3C), Modifier.fillMaxWidth().weight(1f)) { openMhs(ctx, true) }
             }
         }
     }
@@ -220,13 +237,11 @@ private fun Ring(used: Long, limit: Long, label: String, month: Boolean, modifie
                     style = Stroke(stroke, cap = StrokeCap.Round)
                 )
             }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    fmt(usedGb), fontSize = 15.sp, fontWeight = FontWeight.Bold,
-                    color = if (over) Palette.Red else Palette.Ink
-                )
-                Text("GB 已用", fontSize = 6.sp, color = Palette.Sub)
-            }
+            Text(fmt(usedGb), fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                color = if (over) Palette.Red else Palette.Ink,
+                modifier = Modifier.align(Alignment.Center).offset(y = (-3).dp))
+            Text("GB 已用", fontSize = 6.sp, color = Palette.Sub,
+                modifier = Modifier.align(Alignment.Center).offset(y = 10.dp))
         }
     }
 }
@@ -584,6 +599,37 @@ private fun fmtTokens(v: Long): String = when {
     v >= 1_000_000L -> String.format(Locale.US, "%.1fM", v / 1e6)
     v >= 1_000L -> String.format(Locale.US, "%.0fK", v / 1e3)
     else -> v.toString()
+}
+
+@Composable
+private fun StatusTile(
+    title: String,
+    value: String,
+    sub: String,
+    icon: ImageVector,
+    tint: Color,
+    modifier: Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth().clickable(onClick = onClick),
+        shape = RoundedCornerShape(14.dp),
+        color = Palette.Card,
+        shadowElevation = 3.dp
+    ) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(26.dp).clip(RoundedCornerShape(8.dp)).background(tint.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) { Icon(icon, contentDescription = title, tint = tint, modifier = Modifier.size(16.dp)) }
+            Spacer(Modifier.width(8.dp))
+            Column {
+                Text(title, fontSize = 6.5.sp, color = Palette.Sub)
+                Text(value, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Palette.Ink, letterSpacing = (-0.2).sp)
+                Text(sub, fontSize = 5.5.sp, color = Palette.Faint)
+            }
+        }
+    }
 }
 
 @Composable

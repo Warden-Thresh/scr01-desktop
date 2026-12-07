@@ -278,6 +278,113 @@ object QuotaRepo {
     }
 }
 
+data class StatusState(
+    val signalDbm: Int? = null,
+    val signalLevel: Int? = null,
+    val netType: String = "",
+    val battery: Int = -1,
+    val batteryTemp: Float = 0f,
+    val charging: Boolean = false,
+    val uptimeMin: Long = 0,
+    val memAvailMb: Long = 0,
+    val storageFreeGb: Double = 0.0,
+    val latencyMs: Int? = null
+)
+
+object StatusRepo {
+    fun load(ctx: Context, latency: Int?): StatusState {
+        var signalDbm: Int? = null
+        var level: Int? = null
+        var net = ""
+        try {
+            val tm = ctx.getSystemService(android.telephony.TelephonyManager::class.java)
+            net = when (tm?.dataNetworkType) {
+                android.telephony.TelephonyManager.NETWORK_TYPE_NR -> "NR SA"
+                android.telephony.TelephonyManager.NETWORK_TYPE_LTE -> "LTE"
+                android.telephony.TelephonyManager.NETWORK_TYPE_HSPAP -> "HSPA+"
+                else -> "—"
+            }
+            val ss = tm?.signalStrength
+            if (ss != null) {
+                level = ss.level
+                runCatching {
+                    val dbm = ss.javaClass.getMethod("getDbm").invoke(ss) as Int
+                    if (dbm != Int.MAX_VALUE && dbm != 0) signalDbm = dbm
+                }
+                runCatching {
+                    val nr = ss.javaClass.getMethod("getCellSignalStrengthNr").invoke(ss) ?: return@runCatching
+                    val rsrp = nr.javaClass.getMethod("getSsRsrp").invoke(nr) as Int
+                    android.util.Log.i("SCR01", "NR ssRsrp=$rsrp level=" + ss.level)
+                    if (rsrp != Int.MAX_VALUE && rsrp != 0) {
+                        signalDbm = rsrp
+                        level = nr.javaClass.getMethod("getLevel").invoke(nr) as Int
+                    }
+                }.onFailure { android.util.Log.e("SCR01", "nr signal failed: $it") }
+            }
+        } catch (_: Throwable) {
+        }
+
+        var battery = -1
+        var temp = 0f
+        var charging = false
+        try {
+            val bm = ctx.getSystemService(android.os.BatteryManager::class.java)
+            val i = ctx.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+            if (i != null) {
+                battery = i.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
+                temp = i.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0) / 10f
+                val st = i.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1)
+                charging = st == android.os.BatteryManager.BATTERY_STATUS_CHARGING ||
+                        st == android.os.BatteryManager.BATTERY_STATUS_FULL
+            }
+            bm?.let { if (battery < 0) battery = it.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) }
+        } catch (_: Throwable) {
+        }
+
+        var mem = 0L
+        try {
+            val am = ctx.getSystemService(android.app.ActivityManager::class.java)
+            val mi = android.app.ActivityManager.MemoryInfo()
+            am?.getMemoryInfo(mi)
+            mem = mi.availMem / (1024 * 1024)
+        } catch (_: Throwable) {
+        }
+
+        var storage = 0.0
+        try {
+            val sf = android.os.StatFs(android.os.Environment.getDataDirectory().path)
+            storage = sf.availableBytes / 1e9
+        } catch (_: Throwable) {
+        }
+
+        return StatusState(
+            signalDbm = signalDbm,
+            signalLevel = level,
+            netType = net,
+            battery = battery,
+            batteryTemp = temp,
+            charging = charging,
+            uptimeMin = android.os.SystemClock.elapsedRealtime() / 60000,
+            memAvailMb = mem,
+            storageFreeGb = storage,
+            latencyMs = latency
+        )
+    }
+
+    /** 用 TCP connect 近似 RTT（Java 层无 ICMP）。 */
+    fun probeLatency(timeoutMs: Int = 800): Int? {
+        return try {
+            val t0 = android.os.SystemClock.elapsedRealtime()
+            java.net.Socket().use {
+                it.connect(java.net.InetSocketAddress("223.5.5.5", 53), timeoutMs)
+            }
+            (android.os.SystemClock.elapsedRealtime() - t0).toInt()
+        } catch (_: Throwable) {
+            null
+        }
+    }
+}
+
 class SpeedMeter {
     private var lastRx = -1L
     private var lastTx = -1L
