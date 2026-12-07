@@ -1,5 +1,7 @@
 package com.scr01.desktop
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import android.app.usage.NetworkStatsManager
 import android.content.Context
 import android.net.ConnectivityManager
@@ -392,17 +394,24 @@ class SpeedMeter {
     val rx = FloatArray(60)
     val tx = FloatArray(60)
     var count = 0
-    var rxMbps = 0.0
-    var txMbps = 0.0
+    var rxMbps by androidx.compose.runtime.mutableStateOf(0.0)
+        private set
+    var txMbps by androidx.compose.runtime.mutableStateOf(0.0)
+        private set
 
     private var logged = false
 
     fun sample() {
-        var r = TrafficStats.getTotalRxBytes()
-        var t = TrafficStats.getTotalTxBytes()
-        if (r < 0 || t < 0) {
-            val p = readProcNetDev()
-            if (p != null) { r = p.first; t = p.second }
+        // 优先 /proc/net/dev：TrafficStats 不含热点转发流量
+        var r = -1L
+        var t = -1L
+        val proc = readProcNetDev()
+        if (proc != null) {
+            r = proc.first
+            t = proc.second
+        } else {
+            r = TrafficStats.getTotalRxBytes()
+            t = TrafficStats.getTotalTxBytes()
         }
         val now = SystemClock.elapsedRealtime()
         if (!logged) {
