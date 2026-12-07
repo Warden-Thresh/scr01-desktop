@@ -148,7 +148,7 @@ fun HomeScreen(ctx: Context, usage: UsageState, quota: QuotaState, meter: SpeedM
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(0.40f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Panel(Modifier.fillMaxWidth().weight(0.5f)) { UsageContent(usage) }
-                Panel(Modifier.fillMaxWidth().weight(0.5f)) { SpeedContent(meter) }
+                Panel(Modifier.fillMaxWidth().weight(0.5f)) { SpeedContent(meter, tick) }
             }
             Column(Modifier.weight(0.42f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Panel(Modifier.fillMaxWidth().weight(0.5f)) { QuotaContent(quota) }
@@ -266,7 +266,7 @@ private fun Ring(used: Long, limit: Long, label: String, month: Boolean, modifie
 }
 
 @Composable
-private fun SpeedContent(meter: SpeedMeter) {
+private fun SpeedContent(meter: SpeedMeter, tick: Int) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("实时网速", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.2.sp, color = Palette.Ink)

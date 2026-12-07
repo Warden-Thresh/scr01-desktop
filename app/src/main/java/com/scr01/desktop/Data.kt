@@ -396,6 +396,7 @@ class SpeedMeter {
     var txMbps = 0.0
 
     private var logged = false
+    private var lastLog = 0L
 
     fun sample() {
         var r = TrafficStats.getTotalRxBytes()
@@ -414,6 +415,10 @@ class SpeedMeter {
             val dt = (now - lastT) / 1000.0
             rxMbps = ((r - lastRx) * 8.0 / dt / 1e6).coerceAtLeast(0.0)
             txMbps = ((t - lastTx) * 8.0 / dt / 1e6).coerceAtLeast(0.0)
+            if (now - lastLog > 2000) {
+                lastLog = now
+                android.util.Log.i("SCR01", "spd rx=$r tx=$t mbps=${rxMbps.toInt()}/${txMbps.toInt()}")
+            }
             push(rx, rxMbps.toFloat())
             push(tx, txMbps.toFloat())
         }
