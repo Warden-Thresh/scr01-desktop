@@ -12,6 +12,10 @@
 |---|---|
 | ![home](docs/screenshots/home.png) | ![lock](docs/screenshots/lock.png) |
 
+应用抽屉（主桌面上滑）：
+
+![drawer](docs/screenshots/drawer.png)
+
 ## 功能
 
 - **数据使用**：本月 / 近 3 天双环，显示已用、剩余、超额倍数；数据源与原生首页一致（`Settings.System.mhs_data_usage_*` + `NetworkStatsManager`，rx+tx）。
