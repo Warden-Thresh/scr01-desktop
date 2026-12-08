@@ -355,7 +355,15 @@ private fun QuotaContent(quota: QuotaState) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("额度", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.2.sp, color = Palette.Ink)
             Spacer(Modifier.weight(1f))
-            Text(if (quota.updatedAt.isEmpty()) "API 直连" else "更新 ${quota.updatedAt}", fontSize = 6.5.sp, color = Palette.Sub)
+            Text(
+                when {
+                    quota.stale -> "离线 · ${quota.updatedAt}"
+                    quota.updatedAt.isEmpty() -> "网络同步中"
+                    else -> "在线 · ${quota.updatedAt}"
+                },
+                fontSize = 6.5.sp,
+                color = if (quota.stale) Color(0xFFD98324) else Palette.Sub
+            )
         }
         Spacer(Modifier.height(3.dp))
 

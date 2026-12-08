@@ -115,12 +115,14 @@ data class QuotaState(
     val cxResetCredits: Int = 0,
     val cxError: String? = "未配置",
     val updatedAt: String = "",
-    val usage: UsageTotals? = null
+    val usage: UsageTotals? = null,
+    val stale: Boolean = false
 )
 
 object QuotaRepo {
     fun load(ctx: Context): QuotaState {
         readPushedQuota(ctx)?.let { return it }
+        fetchNetwork(ctx)?.let { return it }
         val cfg = loadConfig(ctx) ?: return QuotaState()
         val dsKey = cfg.optString("deepseekKey", "")
         val cxToken = cfg.optString("codexToken", "")
@@ -166,60 +168,111 @@ object QuotaRepo {
         return state.copy(updatedAt = SimpleDateFormat("HH:mm", Locale.CHINA).format(Date()))
     }
 
-    /** Mac 侧 sync_quota.py 推送的结果（设备网络到不了 chatgpt.com 时使用）。 */
+    /** Mac 侧推送/缓存/网络拉取的结果统一解析。 */
+    private fun parseQuota(o: JSONObject, stale: Boolean = false): QuotaState {
+        var out = QuotaState(stale = stale)
+        val cx = o.optJSONObject("codex")
+        if (cx != null) {
+            val cxErr = cx.optString("error", "").takeIf { it.isNotEmpty() && it != "null" }
+            out = out.copy(
+                cxPlan = cx.optString("plan", ""),
+                cxResetCredits = cx.optInt("resetCredits", 0),
+                cxPrimary = cx.optInt("primary", -1).takeIf { it >= 0 },
+                cxPrimaryReset = cx.optLong("primaryReset", 0),
+                cxSecondary = cx.optInt("secondary", -1).takeIf { it >= 0 },
+                cxSecondaryReset = cx.optLong("secondaryReset", 0),
+                cxError = cxErr
+            )
+        }
+        val ds = o.optJSONObject("deepseek")
+        if (ds != null) {
+            val err = ds.optString("error", "").takeIf { it.isNotEmpty() && it != "null" }
+            val bal = ds.optString("balance", "").takeIf { it.isNotEmpty() && it != "null" }
+            out = out.copy(
+                dsBalance = bal,
+                dsCurrency = ds.optString("currency", "CNY"),
+                dsError = err ?: if (bal == null) "无余额数据" else null
+            )
+        }
+        val us = o.optJSONObject("usage")
+        if (us != null && us.optString("error", "").isEmpty()) {
+            val arr = us.optJSONArray("daily")
+            val daily = ArrayList<Long>()
+            if (arr != null) for (i in 0 until arr.length()) daily.add(arr.optLong(i))
+            out = out.copy(
+                usage = UsageTotals(
+                    today = us.optLong("today", 0),
+                    week = us.optLong("week", 0),
+                    month = us.optLong("month", 0),
+                    total = us.optLong("total", 0),
+                    cost = us.optDouble("cost", 0.0),
+                    daily = daily
+                )
+            )
+        }
+        val gen = o.optString("generatedAt", "")
+        if (gen.length >= 16) out = out.copy(updatedAt = gen.substring(11, 16))
+        return out
+    }
+
     private fun readPushedQuota(ctx: Context): QuotaState? {
         return try {
             val f = File(ctx.getExternalFilesDir(null), "quota.json")
             if (!f.exists()) return null
-            val o = JSONObject(f.readText())
-            val state = QuotaState()
-            val cx = o.optJSONObject("codex")
-            var out = state
-            if (cx != null) {
-                val cxErr = cx.optString("error", "").takeIf { it.isNotEmpty() && it != "null" }
-                out = out.copy(
-                    cxPlan = cx.optString("plan", ""),
-                    cxResetCredits = cx.optInt("resetCredits", 0),
-                    cxPrimary = cx.optInt("primary", -1).takeIf { it >= 0 },
-                    cxPrimaryReset = cx.optLong("primaryReset", 0),
-                    cxSecondary = cx.optInt("secondary", -1).takeIf { it >= 0 },
-                    cxSecondaryReset = cx.optLong("secondaryReset", 0),
-                    cxError = cxErr
-                )
-            }
-            val ds = o.optJSONObject("deepseek")
-            if (ds != null) {
-                val err = ds.optString("error", "").takeIf { it.isNotEmpty() && it != "null" }
-                val bal = ds.optString("balance", "").takeIf { it.isNotEmpty() && it != "null" }
-                out = out.copy(
-                    dsBalance = bal,
-                    dsCurrency = ds.optString("currency", "CNY"),
-                    dsError = err ?: if (bal == null) "无余额数据" else null
-                )
-            }
-            val us = o.optJSONObject("usage")
-            if (us != null && us.optString("error", "").isEmpty()) {
-                val arr = us.optJSONArray("daily")
-                val daily = ArrayList<Long>()
-                if (arr != null) for (i in 0 until arr.length()) daily.add(arr.optLong(i))
-                out = out.copy(
-                    usage = UsageTotals(
-                        today = us.optLong("today", 0),
-                        week = us.optLong("week", 0),
-                        month = us.optLong("month", 0),
-                        total = us.optLong("total", 0),
-                        cost = us.optDouble("cost", 0.0),
-                        daily = daily
-                    )
-                )
-            }
-            val gen = o.optString("generatedAt", "")
-            if (gen.length >= 16) out = out.copy(updatedAt = gen.substring(11, 16))
-            android.util.Log.i("SCR01", "quota.json loaded codex=${out.cxPrimary} ds=${out.dsBalance}")
-            out
+            parseQuota(JSONObject(f.readText()))
         } catch (t: Throwable) {
             android.util.Log.e("SCR01", "quota.json parse failed: $t")
             null
+        }
+    }
+
+    /** 网络优先：从 Mac 的 quota 服务拉取，失败时用本地缓存并标记 stale。 */
+    private fun fetchNetwork(ctx: Context): QuotaState? {
+        val prefs = ctx.getSharedPreferences("quota_net", Context.MODE_PRIVATE)
+        val cfg = loadConfig(ctx)
+        val token = cfg?.optString("quotaToken", "") ?: ""
+        var base = prefs.getString("base", "") ?: ""
+        if (base.isEmpty()) base = cfg?.optString("quotaUrl", "") ?: ""
+        if (base.isEmpty()) base = discoverBase()
+        if (base.isEmpty()) return null
+        val url = base.trimEnd('/') + "/quota"
+        return try {
+            val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+            conn.connectTimeout = 3000
+            conn.readTimeout = 4000
+            if (token.isNotEmpty()) conn.setRequestProperty("X-Scr01-Token", token)
+            if (conn.responseCode != 200) throw RuntimeException("HTTP ${conn.responseCode}")
+            val text = conn.inputStream.bufferedReader().use { it.readText() }
+            conn.disconnect()
+            val o = JSONObject(text)
+            prefs.edit().putString("base", base).putString("cache", text).apply()
+            android.util.Log.i("SCR01", "quota fetched from $url")
+            parseQuota(o)
+        } catch (t: Throwable) {
+            android.util.Log.w("SCR01", "quota fetch failed: ${t.message}")
+            val cached = prefs.getString("cache", "") ?: ""
+            if (cached.isEmpty()) null else runCatching { parseQuota(JSONObject(cached), stale = true) }.getOrNull()
+        }
+    }
+
+    /** UDP 广播发现 Mac（监听 9099，收到探测包后回 IP:port）。 */
+    private fun discoverBase(): String {
+        return try {
+            val s = java.net.DatagramSocket()
+            s.soTimeout = 1500
+            s.broadcast = true
+            val probe = "SCR01_DISCOVER".toByteArray()
+            s.send(java.net.DatagramPacket(probe, probe.size, java.net.InetAddress.getByName("255.255.255.255"), 9099))
+            val buf = ByteArray(512)
+            val pkt = java.net.DatagramPacket(buf, buf.size)
+            s.receive(pkt)
+            s.close()
+            val o = JSONObject(String(pkt.data, 0, pkt.length))
+            val ip = o.optString("ip", "")
+            val port = o.optInt("port", 8787)
+            if (ip.isEmpty()) "" else "http://$ip:$port"
+        } catch (t: Throwable) {
+            ""
         }
     }
 
