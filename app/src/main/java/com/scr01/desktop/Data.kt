@@ -231,8 +231,8 @@ object QuotaRepo {
         val prefs = ctx.getSharedPreferences("quota_net", Context.MODE_PRIVATE)
         val cfg = loadConfig(ctx)
         val token = cfg?.optString("quotaToken", "") ?: ""
-        var base = prefs.getString("base", "") ?: ""
-        if (base.isEmpty()) base = cfg?.optString("quotaUrl", "") ?: ""
+        var base = cfg?.optString("quotaUrl", "") ?: ""
+        if (base.isEmpty()) base = prefs.getString("base", "") ?: ""
         if (base.isEmpty()) base = discoverBase()
         if (base.isEmpty()) return null
         val url = base.trimEnd('/') + "/quota"

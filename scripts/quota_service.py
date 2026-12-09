@@ -27,10 +27,13 @@ _lock = threading.Lock()
 def build_payload():
     now = dt.datetime.now().astimezone()
     out = {"schema": "scr01.quota.v2", "generatedAt": now.isoformat(timespec="seconds"), "source": "mac"}
-    try:
-        out["codex"] = base.codex_usage()
-    except Exception as e:
-        out["codex"] = {"error": str(e)[:40]}
+    for attempt in range(2):
+        try:
+            out["codex"] = base.codex_usage()
+            break
+        except Exception as e:
+            if attempt == 1:
+                out["codex"] = {"error": "Codex 暂不可用"}
     try:
         out["deepseek"] = base.deepseek_balance()
     except Exception as e:
@@ -52,6 +55,12 @@ def payload_cached():
 
 class Handler(BaseHTTPRequestHandler):
     def _send(self, obj, code=200):
+        try:
+            self._send_raw(obj, code)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def _send_raw(self, obj, code=200):
         body = json.dumps(obj, ensure_ascii=False).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
