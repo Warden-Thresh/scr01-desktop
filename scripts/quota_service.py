@@ -95,8 +95,18 @@ def udp_responder():
             time.sleep(0.2)
 
 
+def warmer():
+    while True:
+        try:
+            payload_cached()
+        except Exception:
+            pass
+        time.sleep(30)
+
+
 def main():
     threading.Thread(target=udp_responder, daemon=True).start()
+    threading.Thread(target=warmer, daemon=True).start()
     srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     print(f"quota service on http://0.0.0.0:{PORT}/quota  (token={'on' if TOKEN else 'off'})")
     srv.serve_forever()

@@ -69,13 +69,13 @@ import java.util.Locale
 class HomeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        androidx.core.view.WindowInsetsControllerCompat(window, window.decorView).apply {
-            hide(androidx.core.view.WindowInsetsCompat.Type.navigationBars())
-            systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        }
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, true)
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        window.decorView.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_VISIBLE
         window.statusBarColor = 0xFFF3F3F6.toInt()
         window.navigationBarColor = 0xFFF3F3F6.toInt()
         androidx.core.view.WindowInsetsControllerCompat(window, window.decorView).apply {
+            show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
             isAppearanceLightStatusBars = true
             isAppearanceLightNavigationBars = true
         }
