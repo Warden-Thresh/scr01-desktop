@@ -19,11 +19,17 @@ CFG = f"/sdcard/Android/data/{PKG}/files/config.json"
 
 
 def http_json(url, headers):
-    cmd = ["curl", "-s", "--max-time", "25", url]
+    cmd = ["curl", "-sS", "--max-time", "25", "--retry", "2", "--retry-delay", "1",
+           "--connect-timeout", "6", url]
     for k, v in headers.items():
         cmd += ["-H", f"{k}: {v}"]
-    out = subprocess.run(cmd, capture_output=True, text=True).stdout
-    return json.loads(out)
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError(f"curl {r.returncode}: {r.stderr.strip()[:60]}")
+    body = (r.stdout or "").strip()
+    if not body:
+        raise RuntimeError("empty response")
+    return json.loads(body)
 
 
 def codex_usage():

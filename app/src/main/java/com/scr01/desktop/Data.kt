@@ -226,17 +226,37 @@ object QuotaRepo {
         }
     }
 
-    /** 网络优先：从 Mac 的 quota 服务拉取，失败时用本地缓存并标记 stale。 */
+    /** 网络优先：配置地址 → 缓存地址 → UDP 发现，逐个尝试；失败时用缓存并标记 stale。 */
     private fun fetchNetwork(ctx: Context): QuotaState? {
         val prefs = ctx.getSharedPreferences("quota_net", Context.MODE_PRIVATE)
         val cfg = loadConfig(ctx)
         val token = cfg?.optString("quotaToken", "") ?: ""
-        var base = cfg?.optString("quotaUrl", "") ?: ""
-        if (base.isEmpty()) base = prefs.getString("base", "") ?: ""
-        if (base.isEmpty()) base = discoverBase()
-        if (base.isEmpty()) return null
-        val url = base.trimEnd('/') + "/quota"
+        val bases = LinkedHashSet<String>()
+        cfg?.optString("quotaUrl", "")?.takeIf { it.isNotEmpty() }?.let { bases.add(it) }
+        prefs.getString("base", "")?.takeIf { it.isNotEmpty() }?.let { bases.add(it) }
+        for (base in bases) {
+            httpFetch(base, token)?.let { (state, text) ->
+                prefs.edit().putString("base", base).putString("cache", text).apply()
+                android.util.Log.i("SCR01", "quota fetched from $base")
+                return state
+            }
+        }
+        val discovered = discoverBase()
+        if (discovered.isNotEmpty() && discovered !in bases) {
+            httpFetch(discovered, token)?.let { (state, text) ->
+                prefs.edit().putString("base", discovered).putString("cache", text).apply()
+                android.util.Log.i("SCR01", "quota fetched from $discovered (discovered)")
+                return state
+            }
+        }
+        val cached = prefs.getString("cache", "") ?: ""
+        return if (cached.isEmpty()) null
+        else runCatching { parseQuota(JSONObject(cached), stale = true) }.getOrNull()
+    }
+
+    private fun httpFetch(base: String, token: String): Pair<QuotaState, String>? {
         return try {
+            val url = base.trimEnd('/') + "/quota"
             val conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
             conn.connectTimeout = 3000
             conn.readTimeout = 4000
@@ -244,14 +264,10 @@ object QuotaRepo {
             if (conn.responseCode != 200) throw RuntimeException("HTTP ${conn.responseCode}")
             val text = conn.inputStream.bufferedReader().use { it.readText() }
             conn.disconnect()
-            val o = JSONObject(text)
-            prefs.edit().putString("base", base).putString("cache", text).apply()
-            android.util.Log.i("SCR01", "quota fetched from $url")
-            parseQuota(o)
+            parseQuota(JSONObject(text)) to text
         } catch (t: Throwable) {
-            android.util.Log.w("SCR01", "quota fetch failed: ${t.message}")
-            val cached = prefs.getString("cache", "") ?: ""
-            if (cached.isEmpty()) null else runCatching { parseQuota(JSONObject(cached), stale = true) }.getOrNull()
+            android.util.Log.w("SCR01", "quota fetch failed ($base): ${t.message}")
+            null
         }
     }
 

@@ -21,19 +21,20 @@ PORT = int(os.environ.get("QUOTA_PORT", "8787"))
 TOKEN = os.environ.get("QUOTA_TOKEN", "")
 CACHE_TTL = 60
 _cache = {"at": 0.0, "payload": None}
+_last_good = {}
 _lock = threading.Lock()
 
 
 def build_payload():
     now = dt.datetime.now().astimezone()
     out = {"schema": "scr01.quota.v2", "generatedAt": now.isoformat(timespec="seconds"), "source": "mac"}
-    for attempt in range(2):
-        try:
-            out["codex"] = base.codex_usage()
-            break
-        except Exception as e:
-            if attempt == 1:
-                out["codex"] = {"error": "Codex 暂不可用"}
+    try:
+        cx = base.codex_usage()
+        _last_good["codex"] = cx
+        out["codex"] = cx
+    except Exception:
+        prev = _last_good.get("codex")
+        out["codex"] = prev if prev else {"error": "Codex 暂不可用"}
     try:
         out["deepseek"] = base.deepseek_balance()
     except Exception as e:
